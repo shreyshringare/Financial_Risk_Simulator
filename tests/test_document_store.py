@@ -1,4 +1,4 @@
-"""Tests for rag/document_store.py — ChromaDB and embeddings are mocked."""
+"""Tests for rag/document_store.py — the BM25 store is mocked."""
 import io
 import csv
 import pytest
@@ -92,8 +92,7 @@ class TestIngestDocument:
 
         content = b"This is a test document with enough text to be chunked properly. " * 20
 
-        with patch("rag.document_store._get_vectorstore", return_value=self._mock_vs()), \
-             patch("rag.document_store._get_embeddings", return_value=MagicMock()):
+        with patch("rag.document_store._get_vectorstore", return_value=self._mock_vs()):
             count = ingest_document("sess-123", "test.txt", content)
 
         assert count >= 1
@@ -101,8 +100,7 @@ class TestIngestDocument:
     def test_raises_on_empty_document(self):
         from rag.document_store import ingest_document
 
-        with patch("rag.document_store._get_vectorstore", return_value=self._mock_vs()), \
-             patch("rag.document_store._get_embeddings", return_value=MagicMock()):
+        with patch("rag.document_store._get_vectorstore", return_value=self._mock_vs()):
             with pytest.raises(ValueError, match="empty"):
                 ingest_document("sess-123", "empty.txt", b"   ")
 
@@ -116,8 +114,7 @@ class TestIngestDocument:
         mock_vs = self._mock_vs()
         mock_vs.add_documents.side_effect = lambda docs: added_docs.extend(docs)
 
-        with patch("rag.document_store._get_vectorstore", return_value=mock_vs), \
-             patch("rag.document_store._get_embeddings", return_value=MagicMock()):
+        with patch("rag.document_store._get_vectorstore", return_value=mock_vs):
             ingest_document("my-session", "doc.txt", content)
 
         assert len(added_docs) >= 1
@@ -141,8 +138,7 @@ class TestQuerySessionDocs:
         mock_vs = MagicMock()
         mock_vs.similarity_search.return_value = [doc1, doc2]
 
-        with patch("rag.document_store._get_vectorstore", return_value=mock_vs), \
-             patch("rag.document_store._get_embeddings", return_value=MagicMock()):
+        with patch("rag.document_store._get_vectorstore", return_value=mock_vs):
             result = query_session_docs("sess-abc", "revenue growth", k=2)
 
         assert "Revenue grew 12% YoY." in result
@@ -155,8 +151,7 @@ class TestQuerySessionDocs:
         mock_vs = MagicMock()
         mock_vs.similarity_search.return_value = []
 
-        with patch("rag.document_store._get_vectorstore", return_value=mock_vs), \
-             patch("rag.document_store._get_embeddings", return_value=MagicMock()):
+        with patch("rag.document_store._get_vectorstore", return_value=mock_vs):
             result = query_session_docs("sess-abc", "anything", k=3)
 
         assert result == ""
@@ -167,8 +162,7 @@ class TestQuerySessionDocs:
         mock_vs = MagicMock()
         mock_vs.similarity_search.return_value = []
 
-        with patch("rag.document_store._get_vectorstore", return_value=mock_vs), \
-             patch("rag.document_store._get_embeddings", return_value=MagicMock()):
+        with patch("rag.document_store._get_vectorstore", return_value=mock_vs):
             query_session_docs("my-session", "query", k=3)
 
         call_kwargs = mock_vs.similarity_search.call_args.kwargs
@@ -189,10 +183,41 @@ class TestSessionIsolation:
             return []
         mock_vs.similarity_search.side_effect = lambda q, **kwargs: capture(**kwargs)
 
-        with patch("rag.document_store._get_vectorstore", return_value=mock_vs), \
-             patch("rag.document_store._get_embeddings", return_value=MagicMock()):
+        with patch("rag.document_store._get_vectorstore", return_value=mock_vs):
             query_session_docs("session-A", "q", k=1)
             query_session_docs("session-B", "q", k=1)
 
         assert filters_seen[0] == {"session_id": "session-A"}
         assert filters_seen[1] == {"session_id": "session-B"}
+
+
+# ── end-to-end (real BM25 store, no mocks) ─────────────────────────────────────
+
+class TestDocumentStoreEndToEnd:
+
+    def test_ingest_query_list_delete(self):
+        from rag import document_store as ds
+        from rag.bm25_store import BM25Store
+
+        with patch.object(ds, "_STORE", BM25Store()):
+            ds.ingest_document("s1", "q3.txt", b"Revenue grew 12% year over year on services.")
+            ds.ingest_document("s2", "other.txt", b"Revenue collapsed in the other session.")
+
+            hits = ds.query_session_docs("s1", "revenue growth", k=3)
+            assert "12%" in hits
+            assert "collapsed" not in hits  # session isolation
+            assert ds.list_session_files("s1") == ["q3.txt"]
+
+            ds.delete_session_docs("s1")
+            assert ds.query_session_docs("s1", "revenue", k=3) == ""
+            assert ds.list_session_files("s2") == ["other.txt"]
+
+    def test_chunk_cap_enforced(self):
+        from rag import document_store as ds
+        from rag.bm25_store import BM25Store
+
+        with patch.object(ds, "_STORE", BM25Store()), \
+             patch.object(ds, "MAX_CHUNKS_PER_SESSION", 1):
+            ds.ingest_document("s", "a.txt", b"short doc")
+            with pytest.raises(ValueError, match="limit"):
+                ds.ingest_document("s", "b.txt", b"another short doc")

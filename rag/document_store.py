@@ -1,7 +1,8 @@
 """
 Session-scoped document store for user-uploaded files.
-Uses the same ChromaDB instance and embeddings as the financial knowledge base,
-but in a separate collection ('session_docs') with session_id metadata filtering.
+In-process BM25 index (same engine as the knowledge base) with session_id
+metadata filtering. Uploads live in memory for the life of the process —
+the same lifetime they had on the hosting tier's ephemeral disk.
 
 Supported formats: PDF, DOCX, TXT, MD, CSV.
 """
@@ -11,36 +12,19 @@ from pathlib import Path
 from typing import List
 
 from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_community.vectorstores import Chroma
 from langchain.schema import Document
 
-PERSIST_DIRECTORY = "./chroma_db"
-SESSION_COLLECTION = "session_docs"
+from rag.bm25_store import BM25Store
+
 CHUNK_SIZE = 600
 CHUNK_OVERLAP = 60
-MAX_CHUNKS_PER_SESSION = 500  # ~300KB text; guards against ChromaDB flooding
+MAX_CHUNKS_PER_SESSION = 500  # ~300KB text; guards against memory flooding
 
-_EMBEDDINGS = None
-
-
-def _get_embeddings() -> HuggingFaceEmbeddings:
-    global _EMBEDDINGS
-    if _EMBEDDINGS is None:
-        _EMBEDDINGS = HuggingFaceEmbeddings(
-            model_name="BAAI/bge-base-en-v1.5",
-            model_kwargs={"device": "cpu"},
-            encode_kwargs={"normalize_embeddings": True},
-        )
-    return _EMBEDDINGS
+_STORE = BM25Store()
 
 
-def _get_vectorstore() -> Chroma:
-    return Chroma(
-        collection_name=SESSION_COLLECTION,
-        embedding_function=_get_embeddings(),
-        persist_directory=PERSIST_DIRECTORY,
-    )
+def _get_vectorstore() -> BM25Store:
+    return _STORE
 
 
 def parse_document(filename: str, content: bytes) -> str:
@@ -89,14 +73,12 @@ def parse_document(filename: str, content: bytes) -> str:
 
 def _count_session_chunks(session_id: str) -> int:
     """Return current chunk count for a session."""
-    vs = _get_vectorstore()
-    result = vs._collection.get(where={"session_id": session_id}, include=[])
-    return len(result["ids"])
+    return len(_get_vectorstore().documents_where({"session_id": session_id}))
 
 
 def ingest_document(session_id: str, filename: str, content: bytes) -> int:
     """
-    Parse, chunk, embed, and store a document for a session.
+    Parse, chunk, and index a document for a session.
     Returns number of chunks stored.
     Raises ValueError if session chunk cap would be exceeded.
     """
@@ -148,17 +130,10 @@ def query_session_docs(session_id: str, query: str, k: int = 3) -> str:
 
 def delete_session_docs(session_id: str) -> None:
     """Remove all chunks for a session from the store."""
-    vs = _get_vectorstore()
-    collection = vs._collection  # direct chromadb collection access
-    ids = collection.get(where={"session_id": session_id})["ids"]
-    if ids:
-        collection.delete(ids=ids)
+    _get_vectorstore().delete_where({"session_id": session_id})
 
 
 def list_session_files(session_id: str) -> List[str]:
     """Return unique filenames uploaded for this session."""
-    vs = _get_vectorstore()
-    collection = vs._collection
-    result = collection.get(where={"session_id": session_id}, include=["metadatas"])
-    filenames = list({m["filename"] for m in result["metadatas"]})
-    return sorted(filenames)
+    docs = _get_vectorstore().documents_where({"session_id": session_id})
+    return sorted({d.metadata["filename"] for d in docs})

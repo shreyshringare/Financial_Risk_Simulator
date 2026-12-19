@@ -6,6 +6,7 @@ __pycache__/
 
 # ChromaDB (large, regenerates automatically)
 chroma_db/
+kb_cache/
 
 # Python
 *.egg-info/

@@ -1,17 +1,21 @@
 """
 RAG knowledge base for financial concepts.
-Uses ChromaDB on-disk at ./chroma_db/ with HuggingFace embeddings (BAAI/bge-base-en-v1.5).
-No API key required — model downloads once (~110MB) and runs locally.
 
-Cold start: ~60s first run (model download + fetch + embed). Subsequent: ~0.3s.
+BM25 keyword index (rag/bm25_store.py) over a few finance reference pages.
+No embedding model and no API key: keeps the API well inside a 512 MB host.
+
+Cold start fetches and chunks the source pages once, then caches the chunks
+as JSON in PERSIST_DIRECTORY so restarts skip the network fetch.
 """
 
+import json
 import os
 
 from langchain_community.document_loaders import WebBaseLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_community.vectorstores import Chroma
+from langchain.schema import Document
+
+from rag.bm25_store import BM25Store
 
 URLS = [
     "https://en.wikipedia.org/wiki/Value_at_risk",
@@ -24,32 +28,42 @@ URLS = [
     "https://en.wikipedia.org/wiki/Black%E2%80%93Scholes_model",
 ]
 
-PERSIST_DIRECTORY = "./chroma_db"
+PERSIST_DIRECTORY = "./kb_cache"
 COLLECTION_NAME = "financial_knowledge"
 
 
-def get_or_create_knowledge_base() -> Chroma:
-    """
-    Load existing ChromaDB if it exists, else fetch URLs, embed, and persist.
-    Returns Chroma vectorstore instance.
-    """
-    # BAAI/bge-base-en-v1.5 — top MTEB benchmark, runs fully locally, no API key
-    embeddings = HuggingFaceEmbeddings(
-        model_name="BAAI/bge-base-en-v1.5",
-        model_kwargs={"device": "cpu"},
-        encode_kwargs={"normalize_embeddings": True},  # required for bge models
-    )
+def _cache_path() -> str:
+    return os.path.join(PERSIST_DIRECTORY, f"{COLLECTION_NAME}.json")
 
-    # Check if the chroma_db directory exists and has content
-    if os.path.isdir(PERSIST_DIRECTORY) and os.listdir(PERSIST_DIRECTORY):
-        vectorstore = Chroma(
-            collection_name=COLLECTION_NAME,
-            embedding_function=embeddings,
-            persist_directory=PERSIST_DIRECTORY,
-        )
-        return vectorstore
 
-    # Cold start: fetch URLs, split, embed, and persist
+def _load_cached() -> list[Document] | None:
+    try:
+        with open(_cache_path(), encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not rows:
+        return None
+    return [Document(page_content=r["page_content"], metadata=r.get("metadata", {})) for r in rows]
+
+
+def _save_cache(docs: list[Document]) -> None:
+    os.makedirs(PERSIST_DIRECTORY, exist_ok=True)
+    tmp = _cache_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump([{"page_content": d.page_content, "metadata": d.metadata} for d in docs], f)
+    os.replace(tmp, _cache_path())  # atomic: a crash mid-write never leaves a half cache
+
+
+def get_or_create_knowledge_base() -> BM25Store:
+    """
+    Load cached chunks if present, else fetch URLs, split, and cache them.
+    Returns a BM25Store exposing similarity_search(query, k).
+    """
+    cached = _load_cached()
+    if cached:
+        return BM25Store(cached)
+
     loader = WebBaseLoader(URLS)
     documents = loader.load()
 
@@ -58,18 +72,12 @@ def get_or_create_knowledge_base() -> Chroma:
         chunk_overlap=200,
     )
     splits = text_splitter.split_documents(documents)
-
-    vectorstore = Chroma.from_documents(
-        documents=splits,
-        embedding=embeddings,
-        collection_name=COLLECTION_NAME,
-        persist_directory=PERSIST_DIRECTORY,
-    )
-
-    return vectorstore
+    if splits:
+        _save_cache(splits)
+    return BM25Store(splits)
 
 
-def query_knowledge_base(vectorstore: Chroma, query: str, k: int = 3) -> str:
+def query_knowledge_base(vectorstore: BM25Store, query: str, k: int = 3) -> str:
     """
     Query the knowledge base. Returns top-k results as formatted string.
     Format: join docs with '\n\n---\n\n' separator.
