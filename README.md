@@ -2,7 +2,7 @@
 
 **Institutional-grade risk analysis. In plain English.**
 
-Ask a question. A LangChain ReAct agent (Groq Llama 3.3 70B) runs Monte Carlo simulations, VaR/CVaR, options pricing, portfolio optimization, and stress tests — then composes an analyst research note streamed live to your browser.
+Ask a question. A LangChain tool-calling agent (GPT-OSS 120B on Groq) runs Monte Carlo simulations, VaR/CVaR, options pricing, portfolio optimization, and stress tests — then composes an analyst research note streamed live to your browser.
 
 **[Live Demo](https://financial-risk-simulator-frontend.onrender.com)** &nbsp;·&nbsp; **[API](https://financial-risk-simulator-i5jq.onrender.com/api/health)** &nbsp;·&nbsp; **[GitHub](https://github.com/shreyshringare/Financial_Risk_Simulator)**
 
@@ -47,7 +47,7 @@ Type a question in plain English. The agent decides which tools to run, executes
 └───────────────┼─────────────────────────────────────────────────┘
                 │  ainvoke() + callbacks
 ┌───────────────┼─────────────────────────────────────────────────┐
-│  LangChain ReAct AgentExecutor  (Groq llama-3.3-70b)            │
+│  LangChain tool-calling agent  (Groq gpt-oss-120b)               │
 │                                                                  │
 │  Thought → Action → Action Input → Observation → repeat         │
 │                           │                                      │
@@ -58,8 +58,8 @@ Type a question in plain English. The agent decides which tools to run, executes
 │     ┌──────▼──┐  ┌────▼────┐  ┌─▼──────────────┐              │
 │     │  Data   │  │  Math   │  │    Research     │              │
 │     │         │  │         │  │                 │              │
-│     │yfinance │  │Monte    │  │ChromaDB RAG     │              │
-│     │         │  │Carlo GBM│  │BAAI/bge embed   │              │
+│     │yfinance │  │Monte    │  │BM25 RAG         │              │
+│     │         │  │Carlo GBM│  │(no model)       │              │
 │     │RSS news │  │VaR/CVaR │  │                 │              │
 │     │         │  │Sharpe   │  │Black-Scholes    │              │
 │     │         │  │Drawdown │  │Greeks · IV      │              │
@@ -91,8 +91,8 @@ Type a question in plain English. The agent decides which tools to run, executes
 
 | Layer | Technology |
 |-------|-----------|
-| LLM | Groq llama-3.3-70b-versatile (free, ~200 tok/s) |
-| Agent | LangChain ReAct AgentExecutor |
+| LLM | Groq `openai/gpt-oss-120b` (free tier; override with `GROQ_MODEL`) |
+| Agent | LangChain tool-calling AgentExecutor (native function calling) |
 | Backend | FastAPI + sse-starlette |
 | Frontend | Next.js 16 · React 19 · TypeScript · Tailwind v4 |
 | Simulation | NumPy vectorized GBM Monte Carlo |
@@ -100,7 +100,7 @@ Type a question in plain English. The agent decides which tools to run, executes
 | Portfolio | Cholesky correlated VaR · Markowitz frontier |
 | Options | Black-Scholes · Delta · Gamma · Vega · Theta · Rho |
 | Stress Tests | 2008 · COVID · Dot-com · Russia-Ukraine · Black Monday |
-| RAG | ChromaDB + BAAI/bge-base-en-v1.5 (local, no API key) |
+| RAG | BM25 keyword index, built in-house (no embedding model, no API key; fits a 512 MB host) |
 | News | feedparser — Google News · Reuters · MarketWatch |
 | Export | openpyxl Excel (5 sheets + charts) · PowerBI CSVs |
 | Markets | NYSE/NASDAQ · NSE India (.NS) · LSE (.L) · TSX (.TO) |
@@ -120,7 +120,7 @@ Type a question in plain English. The agent decides which tools to run, executes
 | `analyze_option` | Black-Scholes pricing + full Greeks |
 | `get_financial_news` | RSS articles + keyword sentiment |
 | `export_analysis_report` | Excel workbook or PowerBI CSV export |
-| `rag_financial_query` | Local ChromaDB finance knowledge base |
+| `rag_financial_query` | Local BM25 finance knowledge base |
 
 ---
 
@@ -198,8 +198,8 @@ npm run dev
 # → http://localhost:3000
 ```
 
-First run: ~60s to build ChromaDB (downloads BAAI/bge model + embeds 8 finance docs).
-Subsequent runs: ~0.3s (cached to `./chroma_db/`).
+First run fetches and chunks 8 finance reference pages for the BM25 index.
+Subsequent runs load the chunks from `./kb_cache/` instantly.
 
 ### Optional: R + GARCH
 
@@ -245,7 +245,7 @@ Financial_Risk_Simulator/
 │   ├── main.py                # FastAPI app, SSE endpoint, rate limiting
 │   └── callback_handler.py    # AnalystCallbackHandler — intercepts LangChain events
 ├── agent/
-│   ├── agent.py               # LangChain ReAct AgentExecutor
+│   ├── agent.py               # LangChain tool-calling AgentExecutor
 │   ├── tools/                 # 10 @tool functions
 │   └── prompts.py             # Financial analyst system prompt
 ├── simulation/
@@ -256,7 +256,9 @@ Financial_Risk_Simulator/
 │   ├── correlation.py         # Pearson + Cholesky portfolio VaR
 │   └── efficient_frontier.py  # Markowitz frontier
 ├── rag/
-│   └── knowledge_base.py      # ChromaDB + BAAI/bge-base-en-v1.5
+│   ├── bm25_store.py          # BM25 keyword index (Okapi BM25)
+│   ├── document_store.py      # Session-scoped uploads (PDF/DOCX/TXT/CSV)
+│   └── knowledge_base.py      # Finance knowledge base, cached chunks
 ├── r_analysis/
 │   ├── garch_model.R          # GARCH(1,1) via rugarch
 │   └── garch_bridge.py        # Python subprocess bridge + EWMA fallback

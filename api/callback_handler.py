@@ -38,34 +38,74 @@ def _tool_label(name: str) -> str:
     return _TOOL_LABELS.get(name, name.replace("_", " ").capitalize())
 
 
-class AnalystCallbackHandler(AsyncCallbackHandler):
-    """Intercepts LangChain events and pushes typed SSE events to self.queue."""
+def _has_tool_calls(obj: Any) -> bool:
+    """True if a streamed chunk or finished generation carries tool calls."""
+    message = getattr(obj, "message", None)
+    if message is None:
+        return False
+    return bool(getattr(message, "tool_call_chunks", None) or getattr(message, "tool_calls", None))
 
-    _FINAL_MARKER = "Final Answer:"
+
+class _RunState:
+    __slots__ = ("buffer", "streaming", "tool_call")
+
+    def __init__(self) -> None:
+        self.buffer = ""
+        self.streaming = False
+        self.tool_call = False
+
+
+class AnalystCallbackHandler(AsyncCallbackHandler):
+    """Intercepts LangChain events and pushes typed SSE events to self.queue.
+
+    With native tool calling, each LLM turn either calls tools or is the final
+    answer. Text from tool-calling turns (a short preamble at most) is dropped;
+    text from the answer turn is streamed. Each turn buffers its first
+    STREAM_AFTER_CHARS characters so a preamble can be discarded if tool calls
+    follow, then streams live.
+    """
+
+    STREAM_AFTER_CHARS = 160
 
     def __init__(self) -> None:
         super().__init__()
         self.queue: asyncio.Queue[str | None] = asyncio.Queue()
-        self._token_buffer = ""
-        self._in_final_answer = False
+        self._runs: dict[Any, _RunState] = {}
 
     async def _put(self, event: dict) -> None:
         await self.queue.put(json.dumps(event))
 
-    async def on_llm_new_token(self, token: str, **kwargs: Any) -> None:
+    def _state(self, run_id: Any) -> _RunState:
+        return self._runs.setdefault(run_id, _RunState())
+
+    async def on_llm_new_token(self, token: str, *, chunk: Any = None,
+                               run_id: Any = None, **kwargs: Any) -> None:
+        st = self._state(run_id)
+        if st.tool_call:
+            return
+        if _has_tool_calls(chunk):
+            st.tool_call = True
+            st.buffer = ""
+            return
         if not token:
             return
-        if self._in_final_answer:
+        if st.streaming:
             await self._put({"type": "token", "token": token})
             return
-        self._token_buffer += token
-        if self._FINAL_MARKER in self._token_buffer:
-            idx = self._token_buffer.index(self._FINAL_MARKER) + len(self._FINAL_MARKER)
-            remainder = self._token_buffer[idx:].lstrip("\n ")
-            self._in_final_answer = True
-            self._token_buffer = ""
-            if remainder:
-                await self._put({"type": "token", "token": remainder})
+        st.buffer += token
+        if len(st.buffer) >= self.STREAM_AFTER_CHARS:
+            st.streaming = True
+            await self._put({"type": "token", "token": st.buffer})
+            st.buffer = ""
+
+    async def on_llm_end(self, response: Any, *, run_id: Any = None, **kwargs: Any) -> None:
+        st = self._runs.pop(run_id, None)
+        if st is None or st.tool_call or not st.buffer:
+            return
+        generations = getattr(response, "generations", None) or []
+        if any(_has_tool_calls(g) for batch in generations for g in batch):
+            return  # short preamble before a tool call — not part of the answer
+        await self._put({"type": "token", "token": st.buffer})
 
     async def on_tool_start(self, serialized: dict, input_str: str, **kwargs: Any) -> None:
         name = serialized.get("name", "")

@@ -71,9 +71,8 @@ app.add_middleware(
 
 
 def _model_name() -> str:
-    if os.getenv("GROQ_API_KEY"):
-        return "groq/llama-3.3-70b-versatile"
-    return "openai/gpt-4o"
+    from agent.llm_config import model_label
+    return model_label()
 
 
 @app.get("/api/health")

@@ -196,30 +196,31 @@ def _run_analyze_option(
 
 
 @tool
-def analyze_option(input_json: str) -> str:
+def analyze_option(
+    ticker: str,
+    strike: float,
+    expiry_days: int,
+    option_type: str = "call",
+    risk_free_rate: float = 0.05,
+) -> str:
     """
     Full Black-Scholes analysis for a European option: BSM price, historical vol,
     and all Greeks (delta, gamma, vega, theta, rho) with plain-English interpretations.
-
     Uses 6-month historical volatility as the vol proxy (no live option prices needed).
 
-    Action Input MUST be a JSON string with these keys:
-      ticker       - stock symbol, e.g. "AAPL" (uppercase)
-      strike       - strike price as a number, e.g. 200.0
-      expiry_days  - days until expiry as an integer, e.g. 90
-      option_type  - "call" or "put"
-      risk_free_rate - (optional) annual rate as decimal, default 0.05
-
-    Example Action Input: {"ticker": "AAPL", "strike": 200.0, "expiry_days": 90, "option_type": "call"}
+    Args:
+        ticker: stock symbol, e.g. "AAPL"
+        strike: strike price, e.g. 200.0
+        expiry_days: days until expiry, e.g. 90
+        option_type: "call" or "put"
+        risk_free_rate: annual rate as a decimal, default 0.05
     """
-    try:
-        params = json.loads(input_json)
-    except (json.JSONDecodeError, TypeError):
-        return json.dumps({"error": f"Action Input must be a JSON string. Got: {input_json!r}"})
+    # Typed arguments give native tool calling a real JSON schema instead of
+    # a single free-form string the model had to JSON-encode itself.
     return _run_analyze_option(
-        ticker=str(params.get("ticker", "")),
-        strike=float(params.get("strike", 0)),
-        expiry_days=int(params.get("expiry_days", 0)),
-        option_type=str(params.get("option_type", "call")),
-        risk_free_rate=float(params.get("risk_free_rate", 0.05)),
+        ticker=str(ticker),
+        strike=float(strike),
+        expiry_days=int(expiry_days),
+        option_type=str(option_type),
+        risk_free_rate=float(risk_free_rate),
     )

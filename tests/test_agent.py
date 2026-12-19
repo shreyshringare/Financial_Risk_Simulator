@@ -20,7 +20,8 @@ class TestBuildLlm:
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
         mock_groq = MagicMock()
-        with patch("agent.agent.ChatGroq", return_value=mock_groq) as mock_cls:
+        # build_llm() imports ChatGroq lazily, so patch it at its source module.
+        with patch("langchain_groq.ChatGroq", return_value=mock_groq) as mock_cls:
             from agent.agent import build_llm
             result = build_llm()
 
@@ -31,11 +32,10 @@ class TestBuildLlm:
         monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
         mock_openai = MagicMock()
-        with patch("agent.agent.ChatOpenAI", return_value=mock_openai) as mock_cls:
-            from agent import agent as agent_mod
-            import importlib
-            importlib.reload(agent_mod)
-            result = agent_mod.build_llm()
+        # build_llm() imports ChatOpenAI lazily, so patch it at its source module.
+        with patch("langchain_openai.ChatOpenAI", return_value=mock_openai) as mock_cls:
+            from agent.agent import build_llm
+            result = build_llm()
 
         mock_cls.assert_called_once()
         assert result is mock_openai
@@ -49,7 +49,7 @@ class TestMakeExecutor:
         mock_llm = MagicMock()
         mock_llm.bind = MagicMock(return_value=mock_llm)
 
-        with patch("agent.agent.create_react_agent", return_value=MagicMock()), \
+        with patch("agent.agent.create_tool_calling_agent", return_value=MagicMock()), \
              patch("agent.agent.AgentExecutor") as mock_ae:
             mock_ae.return_value = MagicMock()
             make_executor(mock_llm)
@@ -64,7 +64,7 @@ class TestMakeExecutor:
         mock_llm = MagicMock()
         mock_executor = MagicMock()
 
-        with patch("agent.agent.create_react_agent", return_value=MagicMock()), \
+        with patch("agent.agent.create_tool_calling_agent", return_value=MagicMock()), \
              patch("agent.agent.AgentExecutor", return_value=mock_executor):
             result = make_executor(mock_llm)
 

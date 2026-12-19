@@ -192,7 +192,7 @@ type HistoryEntry = { query: string; at: number; sections: ReportSection[] };
 export default function Terminal() {
   const [state, dispatch] = useReducer(reducer, initial);
   const [queryCount, setQueryCount] = useState(0);
-  const [model, setModel] = useState("groq/llama-3.3-70b");
+  const [model, setModel] = useState("groq/openai/gpt-oss-120b");
   const [connected, setConnected] = useState(false);
   const [warming, setWarming] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
