@@ -182,6 +182,7 @@ def _run_analyze_option(
             "option_type":   opt_type,
             "current_price": round(S, 2),
             "bsm_price":     round(bsm, 4),
+            "risk_free_rate": r,
             "intrinsic_value": round(intrinsic, 4),
             "time_value":    round(time_value, 4),
             "hist_vol":      iv_display,

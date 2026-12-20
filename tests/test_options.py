@@ -88,11 +88,12 @@ def test_analyze_option_returns_expected_keys():
 
     required = [
         "ticker", "strike", "expiry_days", "option_type",
-        "current_price", "bsm_price", "intrinsic_value", "time_value",
+        "current_price", "bsm_price", "risk_free_rate", "intrinsic_value", "time_value",
         "hist_vol",
         "delta", "gamma", "vega", "theta", "rho",
         "delta_interp", "vega_interp", "theta_interp",
     ]
+    assert data["risk_free_rate"] == 0.05  # card reprices with the rate the tool used
     for key in required:
         assert key in data, f"Missing key: {key}"
 

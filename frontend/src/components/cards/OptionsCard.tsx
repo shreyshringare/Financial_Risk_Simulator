@@ -4,9 +4,11 @@ import type { OptionsData } from "@/types/events";
 import DataGrid from "./DataGrid";
 
 // ── Client-side BSM (Abramowitz & Stegun approximation) ──────────────────────
+// Standard normal CDF: Φ(x) = ½·(1 + erf(x/√2)). A&S 7.1.26 approximates erf,
+// so the argument must be scaled by 1/√2 first.
 function normCdf(x: number): number {
   const sign = x < 0 ? -1 : 1;
-  const ax = Math.abs(x);
+  const ax = Math.abs(x) / Math.SQRT2;
   const t = 1 / (1 + 0.3275911 * ax);
   const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
   return 0.5 * (1 + sign * y);
@@ -24,10 +26,10 @@ function bsmPrice(S: number, K: number, T: number, r: number, sigma: number, typ
 function SensitivityTable({ data }: { data: OptionsData }) {
   const S = data.current_price;
   const T0 = data.expiry_days;
-  const r = 0.05;
+  const r = data.risk_free_rate ?? 0.05;
   const sigma = (data.hist_vol ?? 25) / 100;
 
-  // Strike offsets: -20% to +20% in 5% steps (5 cols)
+  // Strike offsets: -20% to +20% in 10% steps (5 cols)
   const strikeOffsets = [-0.20, -0.10, 0, +0.10, +0.20];
   const strikes = strikeOffsets.map(o => Math.round(data.strike * (1 + o) * 100) / 100);
 
@@ -92,7 +94,7 @@ function SensitivityTable({ data }: { data: OptionsData }) {
         </table>
       </div>
       <div className="mono" style={{ fontSize: 11, color: "var(--l-text-dim)", marginTop: 6 }}>
-        ● = current params · r=5% · σ={((data.hist_vol ?? 25)).toFixed(1)}%
+        ● = current params · r={((data.risk_free_rate ?? 0.05) * 100).toFixed(1)}% · σ={((data.hist_vol ?? 25)).toFixed(1)}%
       </div>
     </div>
   );
@@ -103,7 +105,7 @@ function PriceChart({ data }: { data: OptionsData }) {
   const S0 = data.current_price;
   const K  = data.strike;
   const T  = data.expiry_days / 365;
-  const r  = 0.05;
+  const r  = data.risk_free_rate ?? 0.05;
   const sigma = (data.hist_vol ?? 25) / 100;
 
   const N = 60;
@@ -224,7 +226,7 @@ export default function OptionsCard({ data }: { data: OptionsData }) {
 
       {/* Call / Put comparison */}
       {(() => {
-        const S = data.current_price, K = data.strike, T = data.expiry_days / 365, r = 0.05;
+        const S = data.current_price, K = data.strike, T = data.expiry_days / 365, r = data.risk_free_rate ?? 0.05;
         const sigma = (data.hist_vol ?? 25) / 100;
         const callPrice = bsmPrice(S, K, T, r, sigma, "call");
         const putPrice  = bsmPrice(S, K, T, r, sigma, "put");

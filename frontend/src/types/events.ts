@@ -96,6 +96,7 @@ export type OptionsData = {
   option_type: "call" | "put";
   current_price: number;
   bsm_price: number;
+  risk_free_rate?: number;
   intrinsic_value: number;
   time_value: number;
   hist_vol: number | null;
