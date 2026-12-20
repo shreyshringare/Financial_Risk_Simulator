@@ -6,7 +6,27 @@ Ask a question. A LangChain tool-calling agent (GPT-OSS 120B on Groq) runs Monte
 
 **[Live Demo](https://financial-risk-simulator-frontend.onrender.com)** &nbsp;·&nbsp; **[API](https://financial-risk-simulator-i5jq.onrender.com/api/health)** &nbsp;·&nbsp; **[GitHub](https://github.com/shreyshringare/Financial_Risk_Simulator)**
 
-> Free tier — backend cold-starts in ~30s after idle. The UI shows "warming up…" automatically.
+> Free tier — after ~15 min idle the backend sleeps and takes about a minute to wake. The UI shows "warming up…" until it connects.
+
+<p align="center">
+  <img src="docs/screenshots/readme-options.jpg" alt="FinSim pricing an NVDA call: Black-Scholes price, volatility, Greeks" width="820">
+</p>
+
+| Monte Carlo · VaR/CVaR · Black-Scholes Greeks · Markowitz · stress tests | 12 agent tools | 139 tests | ~260 MB RAM (fits Render free tier) |
+|---|---|---|---|
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/readme-landing.jpg" alt="Landing page"></td>
+    <td><img src="docs/screenshots/readme-desk.jpg" alt="Research desk, ready for a question"></td>
+    <td><img src="docs/screenshots/readme-portfolio.jpg" alt="Portfolio correlation, VaR and CVaR for AAPL, MSFT, TSLA"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Landing</sub></td>
+    <td align="center"><sub>Research desk</sub></td>
+    <td align="center"><sub>Portfolio analysis</sub></td>
+  </tr>
+</table>
 
 ---
 
